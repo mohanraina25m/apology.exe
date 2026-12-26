@@ -500,7 +500,7 @@ body:has(dialog[open]) #soundBar{visibility:hidden;pointer-events:none}
 <article class="content" id="question">
 <h2>Nehu, will you go to<br><em>prom</em> with me?</h2>
 <div id="choices"><button class="action" id="yes">Yes</button><span id="noSlot"><button class="action" id="no" aria-live="polite" aria-label="No, thank you" aria-describedby="declineHelp">No, thank you</button></span></div>
-<span id="declineHelp" style="position:absolute;clip-path:inset(100%)">When Last chance appears, press this button to decline.</span><span class="tip">Your answer stays on this screen.</span><br>
+<span id="declineHelp" style="position:absolute;clip-path:inset(100%)">Hover or tap again for each prompt. Select Last chance to decline.</span><span class="tip">Your answer stays on this screen.</span><br>
 <a href="#end" class="plain" id="skip">I’d rather just keep reading</a>
 </article>
 <article id="reply" class="content" hidden aria-live="polite">
@@ -1985,52 +1985,55 @@ $('beacon').setAttribute('aria-pressed',telephone)
 };
 
 const decline=$('no'), prompts=['Really????','Are you sure???','Think again!!','Last chance!!'];
-let teaseStep=-1,teaseTimer=0;
-function placePrompt(){
+let teaseStep=-1, spot=null;
+function placePrompt(move=false){
  if(teaseStep<0||$('question').hidden)return;
- // Measure the empty slot, keeping Yes fixed as the other choice travels.
- const sceneBox=$('ask').getBoundingClientRect(),slot=$('noSlot').getBoundingClientRect();
- const content=$('question').getBoundingClientRect();
- const w=sceneBox.width,h=sceneBox.height;
- const edge=slot.width/2+14, yEdge=slot.height/2+10;
- const [across,down]=[[.78,.79],[.23,.86],[.18,.16],[.74,.21]][teaseStep];
- let x=Math.max(edge,Math.min(w-edge,w*across));
- const topLimit=content.top-sceneBox.top-slot.height/2-8;
- const bottomLimit=content.bottom-sceneBox.top+slot.height/2+4;
- let y=down<.5?Math.min(h*down,topLimit):Math.max(h*down,bottomLimit);
- y=Math.max(yEdge,Math.min(h-yEdge,y));
- // In a short landscape viewport leave the upper right corner free for Mute.
- if(teaseStep===3){
-   const bar=$('soundBar').getBoundingClientRect();
-   const clearance=bar.bottom+slot.height/2+5;
-   if(y<clearance&&x+edge>bar.left-sceneBox.left){
-     if(clearance<=topLimit+6)y=clearance;
-     else if(w>slot.width*2+bar.width+55)x=bar.left-sceneBox.left-edge;
-     else {x=w/2;y=h-yEdge}
+ const scene=$('ask').getBoundingClientRect(),slot=$('noSlot').getBoundingClientRect();
+ const question=$('question').getBoundingClientRect(),bar=$('soundBar').getBoundingClientRect();
+ const padX=slot.width/2+14,padY=slot.height/2+10;
+ // Use the open space above and below the question. Retain the same
+ // relative destination when the viewport changes size.
+ function project(p){
+   const top=p.above?scene.top+padY:question.bottom+padY;
+   const bottom=p.above?question.top-padY:scene.bottom-padY;
+   const y=Math.min(scene.bottom-padY,Math.max(scene.top+padY,top+p.v*(bottom-top)));
+   const right=y<bar.bottom+padY?bar.left:scene.right;
+   return {x:scene.left+padX+p.u*Math.max(0,right-scene.left-2*padX),y};
+ }
+ if(move){
+   const old=decline.getBoundingClientRect();
+   const previous=spot;
+   for(let i=0;i<16;i++){
+     spot={above:i===15?!previous?.above:Math.random()<.5,u:Math.random(),v:Math.random()};
+     const {x,y}=project(spot);
+     if(x+padX<old.left||x-padX>old.right||y+padY<old.top||y-padY>old.bottom)break;
    }
  }
- const dx=sceneBox.left+x-slot.left-slot.width/2,dy=sceneBox.top+y-slot.top-slot.height/2;
+ const {x,y}=project(spot);
+ const dx=x-slot.left-slot.width/2,dy=y-slot.top-slot.height/2;
  decline.style.transform='translate3d('+Math.round(dx)+'px,'+Math.round(dy)+'px,0)';
 }
 function nextTeaser(){
- if(teaseStep===prompts.length-1||$('question').hidden)return;
+ if(teaseStep>=prompts.length-1||$('question').hidden)return;
  const message=document.createElement('span');
  message.className='nudge';message.textContent=prompts[++teaseStep];
  decline.replaceChildren(message);
- placePrompt();
- const waiting=teaseStep<prompts.length-1;
- decline.setAttribute('aria-disabled',String(waiting));
- if(waiting)teaseTimer=setTimeout(nextTeaser,900)
+ placePrompt(true);
+ decline.setAttribute('aria-disabled',String(teaseStep<prompts.length-1));
 }
-function tease(){if(teaseStep===-1)nextTeaser()}
-decline.onpointerenter=e=>{if(e.pointerType!=='touch'&&Math.abs(timeline-5)<.14)tease()};
-decline.onpointermove=e=>{if(e.pointerType!=='touch'&&Math.abs(timeline-5)<.27)tease()};
-decline.onfocus=()=>{if(decline.matches(':focus-visible'))tease()};
-decline.onclick=()=>{if(teaseStep===prompts.length-1)answer(false);else tease()};
+// Move the hit area immediately. Only the words animate, so the button
+// cannot sweep back under a stationary pointer and advance itself.
+decline.style.transitionProperty='color';
+decline.onpointerenter=e=>{
+ if(e.pointerType==='mouse'&&Math.abs(timeline-5)<.27)nextTeaser();
+};
+decline.onclick=e=>{
+ if(teaseStep===prompts.length-1)answer(false);
+ else if(!e.detail||e.pointerType!=='mouse')nextTeaser();
+};
 $('yes').onclick=()=>answer(true);
 
 function answer(yes){
-clearTimeout(teaseTimer);
 $('question').hidden=true;$('reply').hidden=false;
 $('answerLabel').textContent=yes?'Yes':'No, thank you';
 $('answer').innerHTML=yes?'I’d love that.<br><em>One dance, then?</em>':'I understand.<br><em>Thank you for reading.</em>';
